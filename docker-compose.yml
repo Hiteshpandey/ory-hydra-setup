@@ -1,0 +1,107 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: hydra-postgres
+    environment:
+      POSTGRES_USER: psmw
+      POSTGRES_PASSWORD: psmw
+      POSTGRES_DB: hydra_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U psmw"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - hydra-network
+
+  hydra-migrate:
+    image: oryd/hydra:latest
+    container_name: hydra-migrate
+    command: migrate sql -e --yes
+    environment:
+      DSN: postgres://psmw:psmw@postgres:5432/hydra_db?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - hydra-network
+    restart: on-failure
+
+  hydra:
+    image: oryd/hydra:latest
+    container_name: hydra-server
+    command: serve all --dev
+    ports:
+      - "4444:4444" # Public API
+      - "4445:4445" # Admin API
+    environment:
+      # Database connection
+      DSN: postgres://psmw:psmw@postgres:5432/hydra_db?sslmode=disable
+
+      # Core configuration
+      URLS_SELF_ISSUER: http://localhost:4444/
+      SECRETS_SYSTEM: "m)ODQm1^sE02G^Z_c9%)$$i29%.HOp%x1"
+
+      # JWT Strategy (Required for baking claims)
+      STRATEGIES_ACCESS_TOKEN: jwt
+
+      # Token Hook configuration (Points to Go Service)
+      OAUTH2_TOKEN_HOOK_URL: http://oauth-wrapper:8080/token-hook
+      OAUTH2_TOKEN_HOOK_AUTH_TYPE: api_key
+      OAUTH2_TOKEN_HOOK_AUTH_CONFIG_IN: header
+      OAUTH2_TOKEN_HOOK_AUTH_CONFIG_NAME: X-Token-Hook-Key
+      OAUTH2_TOKEN_HOOK_AUTH_CONFIG_VALUE: your-shared-secret
+      TOKEN_HOOK_SECRET: token-secret
+
+      # Allow custom claims at top level of JWT (Optional)
+      OAUTH2_ALLOWED_TOP_LEVEL_CLAIMS: flow_id,senderid,channel
+    depends_on:
+      hydra-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    networks:
+      - hydra-network
+    restart: unless-stopped
+
+  oauth-wrapper:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: oauth-wrapper
+    ports:
+      - "8080:8080"
+    environment:
+      # Hydra Admin API URL (use service name in Docker, localhost for local dev)
+      HYDRA_ADMIN_URL: http://hydra:4445
+
+      # Token hook authentication secret (must match Hydra config)
+      OAUTH2_TOKEN_HOOK_AUTH_CONFIG_VALUE: your-shared-secret
+
+      # PostgreSQL connection for your application data
+      # Adjust these if your Go app needs different DB config
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: psmw
+      DB_PASSWORD: psmw
+      DB_NAME: hydra_db
+      DB_SSLMODE: disable
+    depends_on:
+      hydra:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    networks:
+      - hydra-network
+    restart: unless-stopped
+
+networks:
+  hydra-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
