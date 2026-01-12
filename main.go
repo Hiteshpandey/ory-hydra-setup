@@ -28,8 +28,13 @@ type HydraHookRequest struct {
 
 func init() {
 	// Hydra Admin API (default port 4445)
+	// Use HYDRA_ADMIN_URL env var or default to localhost for local development
+	hydraAdminURL := os.Getenv("HYDRA_ADMIN_URL")
+	if hydraAdminURL == "" {
+		hydraAdminURL = "http://localhost:4445"
+	}
 	configuration := hydra.NewConfiguration()
-	configuration.Servers = hydra.ServerConfigurations{{URL: "http://localhost:4445"}}
+	configuration.Servers = hydra.ServerConfigurations{{URL: hydraAdminURL}}
 	hydraClient = hydra.NewAPIClient(configuration)
 }
 
