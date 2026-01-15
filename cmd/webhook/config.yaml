@@ -1,0 +1,14 @@
+server:
+  port: "8083"
+  name: "webhook-service"
+
+database:
+  host: "localhost"
+  port: "5432"
+  user: "psmw"
+  password: "psmw"
+  dbname: "hydra_db"
+  ssl_mode: "disable"
+  timeout: 10
+  max_connections: 10
+  max_idle_connections: 5

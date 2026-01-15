@@ -1,16 +1,24 @@
 # CPaaS OAuth Wrapper API Reference
 
+## Service Ports
+
+| Service | Port | Endpoints |
+|---------|------|-----------|
+| **OAuth** | 8080 | `/oauth/token`, `/token-hook`, `/health` |
+| **Gateway** | 8082 | `/sms-send`, `/health` |
+| **Webhook** | 8083 | `/dlr/callback`, `/incoming`, `/health` |
+
 ## Authentication Flow
 
 ```
 ┌──────────┐   POST /oauth/token    ┌─────────────┐    JWT Token     ┌──────────────┐
-│  Client  │ ─────────────────────► │ Go Service  │ ───────────────► │   Client     │
+│  Client  │ ─────────────────────► │OAuth Service│ ───────────────► │   Client     │
 │          │  client_id/secret      │   :8080     │                  │              │
 └──────────┘                        └─────────────┘                  └──────┬───────┘
                                                                             │
                                     ┌─────────────┐   POST /sms-send       │
-                                    │ SMS Gateway │ ◄──────────────────────┘
-                                    │             │   Bearer Token + SMS Data
+                                    │   Gateway   │ ◄──────────────────────┘
+                                    │   :8082     │   Bearer Token + Encrypted SMS Data
                                     └─────────────┘
 ```
 
@@ -83,10 +91,12 @@ The access token contains these embedded claims:
 
 Send SMS messages through Ujjiwan CPaaS Gateway.
 
-#### Request
+**Base URL:** `http://localhost:8082` (Gateway Service)
+
+#### Request (Plain JSON - Development)
 
 ```bash
-curl -X POST http://localhost:8080/sms-send \
+curl -X POST http://localhost:8082/sms-send \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -95,7 +105,7 @@ curl -X POST http://localhost:8080/sms-send \
     "campaignid": "CAMP_OTP_2024",
     "channel": "trans",
     "shorturl": false,
-    "templateid": "<optional>",
+    "templateid": "1234567890",
     "dcs": 0,
     "data": [
       {
@@ -106,17 +116,29 @@ curl -X POST http://localhost:8080/sms-send \
         "message": "Your OTP is 123456. Valid for 5 minutes.",
         "url": ""
       }
-    ],
-    feed_id: 392090
+    ]
   }'
 ```
+
+#### Request (Encrypted - Production)
+
+```bash
+curl -X POST http://localhost:8082/sms-send \
+  -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
+  -H "Content-Type: application/octet-stream" \
+  -H "X-Key: <RSA_encrypted_AES_key_and_IV>" \
+  --data-binary "<AES_encrypted_body>"
+```
+
+> **Note:** See [ENCRYPTION_DESIGN.md](../docs/ENCRYPTION_DESIGN.md) for encryption details.
 
 #### Headers
 
 | Header | Required | Description |
 |--------|----------|-------------|
 | `Authorization` | ✅ | `Bearer <access_token>` |
-| `Content-Type` | ✅ | `application/json` |
+| `Content-Type` | ✅ | `application/json` or `application/octet-stream` |
+| `X-Key` | ⚠️ | Encrypted AES key (required for encrypted requests) |
 
 #### Request Body Parameters
 
@@ -130,7 +152,8 @@ curl -X POST http://localhost:8080/sms-send \
 | `templateid` | string | ✅ | DLT Template ID |
 | `dcs` | integer | ❌ | `0` = GSM 7-bit, `8` = Unicode (default: 0) |
 | `data` | array | ✅ | Array of SMS messages |
-| `feed_id` | integer |✅  |  FeedId  Required form tracking & features
+
+> **Note:** `feed_id` is mapped internally based on the `channel` parameter.
 
 #### Data Array Parameters
 

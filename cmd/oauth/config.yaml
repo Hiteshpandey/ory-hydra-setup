@@ -1,0 +1,21 @@
+server:
+  port: "8080"
+  name: "oauth-service"
+
+hydra:
+  public_url: "http://localhost:4444"
+  admin_url: "http://localhost:4445"
+
+auth:
+  token_hook_secret: "your-shared-secret"
+
+database:
+  host: "localhost"
+  port: "5432"
+  user: "psmw"
+  password: "psmw"
+  dbname: "hydra_db"
+  ssl_mode: "disable"
+  timeout: 10
+  max_connections: 10
+  max_idle_connections: 5

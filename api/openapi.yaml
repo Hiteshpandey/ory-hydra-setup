@@ -1,0 +1,468 @@
+openapi: 3.0.3
+info:
+  title: CPaaS OAuth Wrapper API
+  description: |
+    OAuth2 Token Generation and SMS Gateway API for Ujjiwan CPaaS Platform.
+    
+    ## Authentication Flow
+    1. Call `/oauth/token` with client credentials to get a Bearer token
+    2. Use the Bearer token in the Authorization header for `/sms-send` endpoint
+  version: 1.0.0
+  contact:
+    name: CPaaS Team
+
+servers:
+  - url: http://localhost:8080
+    description: Local Development
+  - url: https://api.ujjiwan.com
+    description: Production
+
+tags:
+  - name: Authentication
+    description: OAuth2 Token Generation
+  - name: SMS
+    description: SMS Sending Operations
+
+paths:
+  /oauth/token:
+    post:
+      tags:
+        - Authentication
+      summary: Generate OAuth2 Access Token
+      description: |
+        Generates a JWT access token using client_credentials grant type.
+        The token contains embedded claims (flow_id, senderid, channel) based on the client.
+      operationId: generateToken
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
+            examples:
+              basicAuth:
+                summary: Using Form Data
+                value:
+                  grant_type: client_credentials
+                  scope: openid
+                  client_id: vendor-ujjiwan
+                  client_secret: your-client-secret
+      responses:
+        '200':
+          description: Token generated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+              example:
+                access_token: "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9..."
+                token_type: "Bearer"
+                expires_in: 3600
+                scope: "openid"
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenErrorResponse'
+              example:
+                error: "invalid_request"
+                error_description: "grant_type is required"
+        '401':
+          description: Invalid client credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenErrorResponse'
+              example:
+                error: "invalid_client"
+                error_description: "Client authentication failed"
+      security: []
+
+  /sms-send:
+    post:
+      tags:
+        - SMS
+      summary: Send SMS Message
+      description: |
+        Send SMS message through Ujjiwan CPaaS Gateway.
+        Requires a valid Bearer token obtained from `/oauth/token`.
+        
+        The JWT token contains embedded claims that are validated:
+        - `flow_id`: Must match the `api` parameter
+        - `senderid`: Must match the `senderid` parameter
+        - `channel`: Must match the `channel` parameter
+      operationId: sendSMS
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SMSSendRequest'
+            examples:
+              transactional:
+                summary: Transactional SMS
+                value:
+                  api: "FLOW_UJJ_TRANS_001"
+                  senderid: "UJJIVN"
+                  campaignid: "CAMP_OTP_2024"
+                  channel: "trans"
+                  shorturl: false
+                  templateid: "1234567890"
+                  dcs: 0
+                  data:
+                    - transactionid: "TXN123456789"
+                      international: false
+                      countrycode: "91"
+                      number: "9876543210"
+                      message: "Your OTP is 123456. Valid for 5 minutes."
+                      url: ""
+              promotional:
+                summary: Promotional SMS
+                value:
+                  api: "FLOW_UJJ_PROMO_001"
+                  senderid: "UJJPRO"
+                  campaignid: "DIWALI_SALE_2024"
+                  channel: "promo"
+                  shorturl: true
+                  templateid: "9876543210"
+                  dcs: 0
+                  data:
+                    - transactionid: "PROMO123456"
+                      international: false
+                      countrycode: "91"
+                      number: "9876543210"
+                      message: "Diwali Sale! Get 50% off. Visit {#url#}"
+                      url: "https://ujjiwan.com/sale"
+              international:
+                summary: International SMS
+                value:
+                  api: "FLOW_UJJ_INTL_001"
+                  senderid: "UJJINT"
+                  campaignid: "INTL_NOTIFY"
+                  channel: "trans"
+                  shorturl: false
+                  templateid: "5555555555"
+                  dcs: 8
+                  data:
+                    - transactionid: "INTL123456"
+                      international: true
+                      countrycode: "1"
+                      number: "2025551234"
+                      message: "Your verification code is 789012"
+                      url: ""
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SMSSendRequestForm'
+      responses:
+        '200':
+          description: SMS sent successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SMSSendResponse'
+              example:
+                status: "success"
+                message_id: "MSG_123456789"
+                transaction_id: "TXN123456789"
+                credits_used: 1
+        '400':
+          description: Invalid request parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "validation_error"
+                message: "Invalid phone number format"
+        '401':
+          description: Unauthorized - Invalid or missing token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "unauthorized"
+                message: "Invalid or expired access token"
+        '403':
+          description: Forbidden - Token claims don't match request parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "forbidden"
+                message: "Token flow_id does not match api parameter"
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "rate_limit_exceeded"
+                message: "Too many requests. Please retry after 60 seconds"
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT Access Token obtained from `/oauth/token` endpoint.
+        Token contains embedded claims: `flow_id`, `senderid`, `channel`
+
+  schemas:
+    TokenRequest:
+      type: object
+      required:
+        - grant_type
+      properties:
+        grant_type:
+          type: string
+          enum: [client_credentials]
+          description: OAuth2 grant type (only client_credentials supported)
+          example: "client_credentials"
+        scope:
+          type: string
+          description: Requested scopes (space-separated)
+          default: "openid"
+          example: "openid"
+        client_id:
+          type: string
+          description: Client ID (can also be sent via Basic Auth header)
+          example: "vendor-ujjiwan"
+        client_secret:
+          type: string
+          format: password
+          description: Client Secret (can also be sent via Basic Auth header)
+          example: "your-client-secret"
+
+    TokenResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+          description: JWT Access Token with embedded claims
+          example: "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9..."
+        token_type:
+          type: string
+          enum: [Bearer]
+          example: "Bearer"
+        expires_in:
+          type: integer
+          description: Token expiry time in seconds
+          example: 3600
+        scope:
+          type: string
+          description: Granted scopes
+          example: "openid"
+        refresh_token:
+          type: string
+          description: Refresh token (if offline scope requested)
+
+    TokenErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          description: OAuth2 error code
+          enum:
+            - invalid_request
+            - invalid_client
+            - invalid_grant
+            - unauthorized_client
+            - unsupported_grant_type
+            - invalid_scope
+            - server_error
+          example: "invalid_client"
+        error_description:
+          type: string
+          description: Human-readable error description
+          example: "Client authentication failed"
+
+    SMSSendRequest:
+      type: object
+      required:
+        - api
+        - senderid
+        - campaignid
+        - channel
+        - templateid
+        - data
+      properties:
+        api:
+          type: string
+          description: |
+            Flow ID as configured in the system. 
+            Must match the `flow_id` claim in the JWT token.
+          example: "FLOW_UJJ_TRANS_001"
+        senderid:
+          type: string
+          description: |
+            SMS Sender ID (6 characters for transactional, 6 characters for promotional).
+            Must match the `senderid` claim in the JWT token.
+          minLength: 6
+          maxLength: 6
+          example: "UJJIVN"
+        campaignid:
+          type: string
+          description: Unique campaign identifier for tracking and reporting
+          example: "CAMP_OTP_2024"
+        channel:
+          type: string
+          enum: [trans, promo, otp]
+          description: |
+            SMS Channel type:
+            - `trans`: Transactional messages (24x7)
+            - `promo`: Promotional messages (9 AM - 9 PM)
+            - `otp`: OTP messages (priority delivery)
+          example: "trans"
+        shorturl:
+          type: boolean
+          description: Enable URL shortening for URLs in message
+          default: false
+          example: false
+        templateid:
+          type: string
+          description: DLT Template ID (mandatory for India)
+          pattern: "^[0-9]+$"
+          example: "1234567890"
+        dcs:
+          type: integer
+          enum: [0, 8]
+          description: |
+            Data Coding Scheme:
+            - `0`: GSM 7-bit (English, max 160 chars)
+            - `8`: UCS-2 (Unicode/Regional languages, max 70 chars)
+          default: 0
+          example: 0
+        data:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          description: Array of SMS messages to send (batch support)
+          items:
+            $ref: '#/components/schemas/SMSData'
+
+    SMSData:
+      type: object
+      required:
+        - number
+        - message
+      properties:
+        transactionid:
+          type: string
+          description: Unique transaction ID for tracking (generated if not provided)
+          example: "TXN123456789"
+        international:
+          type: boolean
+          description: Flag for international numbers
+          default: false
+          example: false
+        countrycode:
+          type: string
+          description: Country code without + sign
+          default: "91"
+          pattern: "^[0-9]{1,4}$"
+          example: "91"
+        number:
+          type: string
+          description: Mobile number without country code
+          pattern: "^[0-9]{10,15}$"
+          example: "9876543210"
+        message:
+          type: string
+          description: SMS message content (use {#var#} for variables)
+          maxLength: 2000
+          example: "Your OTP is 123456. Valid for 5 minutes."
+        url:
+          type: string
+          format: uri
+          description: URL for shortening (when shorturl=true)
+          example: "https://ujjiwan.com/offer"
+
+    SMSSendRequestForm:
+      type: object
+      description: Form-encoded version of SMS request
+      properties:
+        api:
+          type: string
+        senderid:
+          type: string
+        campaignid:
+          type: string
+        channel:
+          type: string
+        shorturl:
+          type: string
+        templateid:
+          type: string
+        dcs:
+          type: string
+        data:
+          type: string
+          description: JSON-encoded array of SMSData
+
+    SMSSendResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [success, partial, failed]
+          example: "success"
+        message_id:
+          type: string
+          description: Unique message ID for tracking
+          example: "MSG_123456789"
+        transaction_id:
+          type: string
+          description: Transaction ID echoed back
+          example: "TXN123456789"
+        credits_used:
+          type: integer
+          description: Number of SMS credits consumed
+          example: 1
+        results:
+          type: array
+          description: Individual results for batch requests
+          items:
+            type: object
+            properties:
+              number:
+                type: string
+              status:
+                type: string
+                enum: [sent, failed, queued]
+              message_id:
+                type: string
+              error:
+                type: string
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Error code
+          example: "validation_error"
+        message:
+          type: string
+          description: Human-readable error message
+          example: "Invalid phone number format"
+        details:
+          type: object
+          description: Additional error details
+          additionalProperties: true
+
+
+
